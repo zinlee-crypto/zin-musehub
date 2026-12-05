@@ -8,6 +8,7 @@
 </head>
 <body>
   <div id="app">
+    <!-- Sidebar kiri: daftar akun -->
     <aside id="sidebar">
       <div class="brand">
         <div class="brand-mark">ZH</div>
@@ -25,6 +26,7 @@
       </p>
     </aside>
 
+    <!-- Area kanan -->
     <main id="content">
       <div class="toolbar">
         <div class="toolbar-title">
@@ -38,6 +40,7 @@
         </div>
       </div>
 
+      <!-- Panel Group Room (bisa dilipat) -->
       <section id="groupPanel" class="group-panel hidden">
         <h2>Group Room</h2>
         <p class="group-sub">Satu perintah dikirim ke banyak akun sekaligus.</p>
@@ -60,8 +63,25 @@
         </div>
 
         <div id="groupLog" class="group-log"></div>
+
+        <!-- Mode Estafet: akun ngobrol bergantian, balasan diteruskan otomatis -->
+        <div class="relay-box">
+          <h3>Mode Estafet</h3>
+          <p class="group-sub">Akun yang dicentang di atas akan ngobrol bergantian, balasan diteruskan otomatis. Topik awalnya adalah teks di kotak perintah di atas.</p>
+
+          <div class="group-row group-controls">
+            <label class="relay-rounds">Jumlah putaran
+              <input id="relayRounds" type="number" min="1" max="5" value="2">
+            </label>
+            <button id="btnRelayStart" class="btn-primary">Mulai Estafet</button>
+            <button id="btnRelayStop" class="btn-ghost" disabled>Berhenti</button>
+          </div>
+
+          <div id="relayLog" class="relay-log"></div>
+        </div>
       </section>
 
+      <!-- Tempat view akun menempel (bounds-nya dilaporkan ke main) -->
       <div id="viewHost">
         <div class="view-placeholder">
           <p>Pilih akun di sebelah kiri untuk membuka tab Muse-nya di sini.</p>
@@ -70,6 +90,7 @@
     </main>
   </div>
 
+  <!-- Modal tambah akun -->
   <div id="modal" class="modal-backdrop hidden">
     <div class="modal">
       <h2>Tambah Akun</h2>
