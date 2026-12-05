@@ -27,6 +27,7 @@ html, body {
 
 #app { display: flex; height: 100vh; }
 
+/* ---------- Sidebar ---------- */
 #sidebar {
   width: 280px;
   flex: 0 0 280px;
@@ -92,6 +93,7 @@ html, body {
 
 .sidebar-note { font-size: 12px; color: var(--muted); line-height: 1.5; }
 
+/* ---------- Tombol ---------- */
 .btn-primary {
   background: var(--gradient);
   color: #fff;
@@ -117,6 +119,7 @@ html, body {
 }
 .btn-ghost:hover { background: var(--card-alt); }
 
+/* ---------- Area kanan ---------- */
 #content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 
 .toolbar {
@@ -137,6 +140,7 @@ html, body {
   color: var(--muted); font-size: 14px; text-align: center; padding: 24px;
 }
 
+/* ---------- Group Room ---------- */
 .group-panel {
   background: var(--card);
   margin: 12px 16px 0 16px;
@@ -179,6 +183,57 @@ html, body {
 .group-log .ok { color: var(--green); }
 .group-log .fail { color: var(--danger); }
 
+/* ---------- Mode Estafet ---------- */
+.relay-box {
+  border-top: 1px solid var(--card-alt);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.relay-box h3 { font-size: 14px; }
+.relay-rounds { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.relay-rounds input {
+  width: 64px;
+  background: var(--bg);
+  border: 1px solid var(--card-alt);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 7px 8px;
+  font-size: 13px;
+}
+#btnRelayStop:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.relay-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.relay-entry {
+  background: var(--bg);
+  border: 1px solid var(--card-alt);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.relay-entry-head { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.relay-entry-head .relay-name { color: var(--text); font-weight: 700; font-size: 13px; }
+.relay-entry-head .relay-to { color: var(--blue); }
+.relay-entry-body { font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.relay-done {
+  font-size: 12px;
+  line-height: 1.6;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px dashed var(--card-alt);
+  color: var(--muted);
+}
+.relay-done.ok { color: var(--green); }
+.relay-done.fail { color: var(--danger); }
+
+/* ---------- Modal ---------- */
 .modal-backdrop {
   position: fixed; inset: 0;
   background: rgba(0, 0, 0, 0.6);
