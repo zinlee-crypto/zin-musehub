@@ -12,9 +12,15 @@ const groupLogEl = document.getElementById('groupLog');
 const modalEl = document.getElementById('modal');
 const inputNameEl = document.getElementById('inputName');
 const inputRoleEl = document.getElementById('inputRole');
+const relayRoundsEl = document.getElementById('relayRounds');
+const relayLogEl = document.getElementById('relayLog');
+const btnRelayStart = document.getElementById('btnRelayStart');
+const btnRelayStop = document.getElementById('btnRelayStop');
 
 let accounts = [];
 let activeId = null;
+
+// ---------- Bounds view: laporkan posisi viewHost ke main ----------
 
 function reportBounds() {
   const r = viewHostEl.getBoundingClientRect();
@@ -23,6 +29,8 @@ function reportBounds() {
 
 window.addEventListener('resize', reportBounds);
 
+// ---------- Badge peran ----------
+
 function badgeClass(role) {
   const clean = (role || '').trim();
   if (clean === 'Istri Utama') return 'badge gold';
@@ -30,6 +38,8 @@ function badgeClass(role) {
   if (clean === 'Kepala Pelayan') return 'badge gray';
   return 'badge';
 }
+
+// ---------- Render daftar akun ----------
 
 function renderAccounts() {
   accountListEl.innerHTML = '';
@@ -98,6 +108,8 @@ function renderGroupAccounts() {
   }
 }
 
+// ---------- Buka tab akun ----------
+
 async function openAccount(id) {
   const account = accounts.find((a) => a.id === id);
   if (!account) return;
@@ -114,6 +126,8 @@ async function openAccount(id) {
   reportBounds();
 }
 
+// ---------- Log Group Room ----------
+
 function nowTime() {
   return new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
@@ -125,6 +139,8 @@ function logLine(kind, text) {
   groupLogEl.appendChild(span);
   groupLogEl.scrollTop = groupLogEl.scrollHeight;
 }
+
+// ---------- Toolbar ----------
 
 document.getElementById('btnReload').addEventListener('click', async () => {
   const res = await window.hubAPI.reloadTab();
@@ -142,9 +158,13 @@ document.getElementById('btnHome').addEventListener('click', async () => {
 
 document.getElementById('btnGroup').addEventListener('click', () => {
   groupPanelEl.classList.toggle('hidden');
+  // Bounds view berubah saat panel dibuka / ditutup: laporkan ulang
+  // sesudah layout selesai.
   requestAnimationFrame(reportBounds);
   setTimeout(reportBounds, 60);
 });
+
+// ---------- Group Room: kirim / broadcast ----------
 
 document.getElementById('btnBroadcast').addEventListener('click', async (ev) => {
   const text = groupTextEl.value;
@@ -166,6 +186,8 @@ document.getElementById('btnBroadcast').addEventListener('click', async (ev) => 
   btn.textContent = 'Mengirim...';
   logLine('ok', 'Mengirim ke ' + ids.length + ' akun (mode: ' + (mode === 'send' ? 'Isi + Kirim' : 'Isi Saja') + ')...');
   try {
+    // Satu akun terpilih saja: pakai jalur sendPrompt langsung.
+    // Lebih dari satu: broadcast yang membuka tiap akun bergantian di latar.
     if (ids.length === 1) {
       const r = await window.hubAPI.sendPrompt(ids[0], text, mode);
       logLine(r && r.ok ? 'ok' : 'fail', (r ? r.name + ': ' : '') + ((r && r.pesan) || 'Tidak ada laporan.'));
@@ -185,6 +207,111 @@ document.getElementById('btnBroadcast').addEventListener('click', async (ev) => 
     reportBounds();
   }
 });
+
+// ---------- Mode Estafet ----------
+
+let relayRunning = false;
+
+function setRelayButtons() {
+  btnRelayStart.disabled = relayRunning;
+  btnRelayStop.disabled = !relayRunning;
+}
+
+function addRelayEntry(data) {
+  const entry = document.createElement('div');
+  entry.className = 'relay-entry';
+
+  const head = document.createElement('div');
+  head.className = 'relay-entry-head';
+  const name = document.createElement('span');
+  name.className = 'relay-name';
+  name.textContent = data.from || '?';
+  head.appendChild(name);
+  if (data.role) head.appendChild(document.createTextNode(' (' + data.role + ')'));
+  if (data.to) {
+    const to = document.createElement('span');
+    to.className = 'relay-to';
+    to.textContent = ' -> ' + data.to;
+    head.appendChild(to);
+  }
+  head.appendChild(document.createTextNode(
+    ' - Putaran ' + (data.round || '-') + ', ' + (data.time || nowTime())
+  ));
+
+  const body = document.createElement('div');
+  body.className = 'relay-entry-body';
+  body.textContent = data.text || '';
+
+  entry.appendChild(head);
+  entry.appendChild(body);
+  relayLogEl.appendChild(entry);
+  relayLogEl.scrollTop = relayLogEl.scrollHeight;
+  // Panel group room ikut scroll supaya entri terbaru kelihatan.
+  groupPanelEl.scrollTop = groupPanelEl.scrollHeight;
+}
+
+function addRelayDone(data) {
+  const line = document.createElement('div');
+  line.className = 'relay-done ' + (data.ok ? 'ok' : 'fail');
+  let text = '[' + nowTime() + '] ' + (data.pesan || 'Estafet selesai.');
+  if (data.file) text += '\nTranskrip tersimpan: ' + data.file;
+  line.textContent = text;
+  relayLogEl.appendChild(line);
+  relayLogEl.scrollTop = relayLogEl.scrollHeight;
+  groupPanelEl.scrollTop = groupPanelEl.scrollHeight;
+}
+
+btnRelayStart.addEventListener('click', async () => {
+  if (relayRunning) return;
+  const topic = groupTextEl.value.trim();
+  if (!topic) {
+    alert('Tulis topik awalnya dulu di kotak perintah Group Room.');
+    return;
+  }
+  // Urutan akun = urutan centang, mengikuti urutan daftar di sidebar.
+  const ids = Array.from(document.querySelectorAll('.group-check'))
+    .filter((cb) => cb.checked)
+    .map((cb) => cb.value);
+  if (ids.length < 2) {
+    alert('Mode Estafet butuh minimal 2 akun tercentang.');
+    return;
+  }
+  let rounds = parseInt(relayRoundsEl.value, 10);
+  if (!Number.isFinite(rounds)) rounds = 2;
+  rounds = Math.min(5, Math.max(1, rounds));
+  relayRoundsEl.value = rounds;
+
+  const res = await window.hubAPI.startRelay({ ids, topic, rounds });
+  if (res && !res.ok) {
+    alert(res.pesan || 'Estafet gagal dimulai.');
+    return;
+  }
+  relayRunning = true;
+  setRelayButtons();
+  logLine('ok', 'Mode Estafet dimulai: ' + ids.length + ' akun, ' + rounds + ' putaran.');
+});
+
+btnRelayStop.addEventListener('click', async () => {
+  const res = await window.hubAPI.stopRelay();
+  if (res && !res.ok) {
+    alert(res.pesan || 'Tidak ada estafet yang berjalan.');
+  }
+});
+
+// Aliran transkrip dari main process.
+window.hubAPI.onRelayLog((data) => {
+  if (!data) return;
+  if (data.type === 'turn') {
+    addRelayEntry(data);
+  } else if (data.type === 'done') {
+    relayRunning = false;
+    setRelayButtons();
+    addRelayDone(data);
+    logLine(data.ok ? 'ok' : 'fail', data.pesan || 'Estafet selesai.');
+  }
+});
+
+// ---------- Modal tambah akun ----------
 
 document.getElementById('btnAdd').addEventListener('click', () => {
   inputNameEl.value = '';
@@ -215,11 +342,14 @@ document.getElementById('btnSaveAdd').addEventListener('click', async () => {
   }
 });
 
+// ---------- Mulai ----------
+
 (async function init() {
   accounts = await window.hubAPI.listAccounts();
   renderAccounts();
   renderGroupAccounts();
   reportBounds();
+  // Bounds awal kadang belum stabil sebelum layout pertama selesai.
   requestAnimationFrame(reportBounds);
   setTimeout(reportBounds, 150);
 })();
