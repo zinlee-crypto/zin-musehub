@@ -11,5 +11,13 @@ contextBridge.exposeInMainWorld('hubAPI', {
   goHome: () => ipcRenderer.invoke('tab:home'),
   sendPrompt: (id, text, mode) => ipcRenderer.invoke('prompt:send', { id, text, mode }),
   broadcast: (ids, text, mode) => ipcRenderer.invoke('prompt:broadcast', { ids, text, mode }),
+  // Mode Estafet: mulai / berhenti, dan aliran log transkrip dari main.
+  startRelay: (payload) => ipcRenderer.invoke('relay:start', payload),
+  stopRelay: () => ipcRenderer.invoke('relay:stop'),
+  onRelayLog: (callback) => {
+    ipcRenderer.on('relay:log', (_event, data) => callback(data));
+  },
+  // Renderer melaporkan posisi area view (viewHost) supaya main bisa
+  // menempelkan WebContentsView akun tepat di kotak itu.
   sendViewBounds: (bounds) => ipcRenderer.send('view:bounds', bounds),
 });
