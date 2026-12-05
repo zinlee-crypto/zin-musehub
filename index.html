@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Zin MuseHub</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">ZH</div>
+        <h1>Zin MuseHub</h1>
+        <p class="brand-sub">Mesin multi akun Muse punya Zin</p>
+      </div>
+
+      <button id="btnAdd" class="btn-primary wfull">+ Tambah Akun</button>
+
+      <div id="accountList" class="account-list"></div>
+
+      <p class="sidebar-note">
+        Klik akun untuk membuka tab Muse-nya. Login cukup sekali per akun,
+        sesudah itu tersimpan sendiri.
+      </p>
+    </aside>
+
+    <main id="content">
+      <div class="toolbar">
+        <div class="toolbar-title">
+          <span id="activeName">Belum ada akun dibuka</span>
+          <span id="activeRole" class="badge hidden"></span>
+        </div>
+        <div class="toolbar-actions">
+          <button id="btnGroup" class="btn-ghost">Group Room</button>
+          <button id="btnReload" class="btn-ghost">Muat Ulang</button>
+          <button id="btnHome" class="btn-primary">Buka muse.ai</button>
+        </div>
+      </div>
+
+      <section id="groupPanel" class="group-panel hidden">
+        <h2>Group Room</h2>
+        <p class="group-sub">Satu perintah dikirim ke banyak akun sekaligus.</p>
+        <textarea id="groupText" rows="3" placeholder="Tulis perintah untuk agent..."></textarea>
+
+        <div class="group-row">
+          <div id="groupAccounts" class="group-accounts"></div>
+        </div>
+
+        <div class="group-row group-controls">
+          <label class="radio">
+            <input type="radio" name="groupMode" value="fill" checked>
+            Isi Saja
+          </label>
+          <label class="radio">
+            <input type="radio" name="groupMode" value="send">
+            Isi + Kirim
+          </label>
+          <button id="btnBroadcast" class="btn-primary">Kirim ke Akun Terpilih</button>
+        </div>
+
+        <div id="groupLog" class="group-log"></div>
+      </section>
+
+      <div id="viewHost">
+        <div class="view-placeholder">
+          <p>Pilih akun di sebelah kiri untuk membuka tab Muse-nya di sini.</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h2>Tambah Akun</h2>
+      <label>Nama akun
+        <input id="inputName" type="text" placeholder="Contoh: Sarah">
+      </label>
+      <label>Peran
+        <input id="inputRole" type="text" placeholder="Contoh: Anggota">
+      </label>
+      <div class="modal-actions">
+        <button id="btnCancelAdd" class="btn-ghost">Batal</button>
+        <button id="btnSaveAdd" class="btn-primary">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
