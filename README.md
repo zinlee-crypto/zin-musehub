@@ -26,9 +26,14 @@ sesi tersimpan di disk, jadi menutup aplikasi tidak menghapus login.
   area kanan. Login manual sekali per akun lewat tabnya masing-masing.
 - **Sesi terpisah dan persisten per akun** lewat session partition
   Electron. Akun tidak saling menendang.
-- **DeepSleep ringan**: hanya view akun aktif yang menempel di
-  jendela. View akun lain dihancurkan saat pindah akun demi hemat RAM,
-  tapi partisi sesinya tetap di disk, jadi dibuka lagi langsung masuk.
+- **Tab persisten seperti Chrome (sejak v1.2.0)**: view tiap akun
+  dibuat sekali dan tetap hidup selama aplikasi jalan. Pindah akun
+  hanya melepas dan menempel view, tanpa memuat ulang halaman, jadi
+  obrolan terakhir tiap akun tetap di tempatnya dan pindah akun
+  instan. Dulu (v1.0.0 sampai v1.1.0) memakai model DeepSleep: view
+  dihancurkan tiap pindah akun demi hemat RAM, tapi akibatnya tab
+  selalu mulai dari halaman awal dan pindah akun terasa lemot. Model
+  itu sudah diganti; trade-off-nya RAM lebih besar, lihat batasan (d).
 - **Toolbar**: nama akun aktif, tombol Muat Ulang, tombol Buka muse.ai.
 - **Group Room**: tulis satu perintah, centang akun tujuannya, pilih
   mode **Isi Saja** atau **Isi + Kirim**, lalu kirim. Hasil per akun
@@ -74,9 +79,10 @@ bergantian sampai jumlah putaran yang diatur habis.
   dan dikirim ke akun berikutnya, yang menanggapi dan
   meneruskan ke akun sesudahnya. Sesudah akun terakhir, giliran
   kembali ke akun pertama untuk putaran berikutnya.
-- Akun yang sedang aktif di layar dikerjakan di tabnya langsung; akun
-  lain dibuka sebentar di latar, lalu view-nya dihancurkan lagi
-  (hemat RAM, sesi login tetap tersimpan di partisi).
+- Semua akun dikerjakan lewat view persistennya masing-masing (view
+  yang sama dengan tabnya, dibuat sekali dan tidak dihancurkan), jadi
+  tiap giliran cepat dan obrolan estafet nyambung di halaman yang sama
+  seperti ditinggalkan.
 
 ### Batasan jujur Mode Estafet
 
@@ -97,6 +103,37 @@ bergantian sampai jumlah putaran yang diatur habis.
 - Estafet berjalan satu giliran pada satu waktu secara berurutan,
   jadi makin banyak akun dan putaran, makin lama selesainya (tiap
   giliran bisa sampai 150 detik bila balasannya lama).
+
+## Perbaikan v3 (versi 1.2.0): tab akun seperti tab Chrome
+
+Keluhan nyata dari pemakaian v1: sesudah ngobrol di satu akun lalu
+pindah ke akun lain dan kembali lagi, tab akun pertama **mulai dari
+awal** (halaman awal muse.ai), bukan kembali ke obrolan terakhirnya,
+dan pindah akun terasa **sangat lemot**. Penyebabnya model DeepSleep
+lama: view akun dihancurkan setiap kali pindah akun, lalu dibuat dan
+dimuat ulang dari nol.
+
+Di v1.2.0 modelnya diganti:
+
+- **Tab akun sekarang seperti tab Chrome.** View per akun dibuat
+  sekali dan disimpan selama aplikasi jalan. Pindah akun hanya
+  melepas view lama dari jendela dan menempel view akun tujuan, tanpa
+  menghancurkan view dan tanpa memuat ulang halaman.
+- **Obrolan terakhir tetap di tempatnya.** Kembali ke akun yang tadi
+  ditinggalkan akan menampilkan halaman persis seperti terakhir
+  dilihat, termasuk obrolan yang sedang dibuka, dan proses generate
+  yang sedang berjalan di halaman itu tidak terpotong tampilannya.
+- **Pindah akun jauh lebih cepat**, karena tidak ada lagi muat ulang
+  halaman muse.ai dari nol setiap kali pindah; yang bekerja hanya
+  lepas dan tempel view.
+- Broadcast Group Room dan Mode Estafet juga memakai view persisten
+  yang sama, jadi tidak ada lagi pembuatan view ulang tiap giliran:
+  lebih cepat, dan obrolan tugas / estafet nyambung di halaman yang
+  sama.
+- **Harga yang dibayar: RAM.** View yang tetap hidup memakan RAM
+  Chromium per tab yang pernah dibuka, lebih besar dari DeepSleep
+  lama. Rinciannya dan saran jumlah akun untuk RAM 8 GB ada di
+  batasan (d).
 
 ## Cara pakai
 
@@ -152,12 +189,19 @@ Di tahap 1 semua akun keluar dari IP yang sama, IP internet laptop /
 rumah Zin. Proxy atau VPN berbeda per akun direncanakan tahap 3,
 seperti fitur proxy per akun di aplikasi contohnya.
 
-**(d) Laptop Celeron RAM 8 GB: buka akun seperlunya.**
-Hanya satu view akun yang hidup pada satu waktu dan view akun tidak
-aktif dihancurkan otomatis, jadi RAM terbantu. Tapi proses broadcast
-membuka akun satu per satu di latar, jadi broadcast ke banyak akun
-akan memakan waktu dan terasa berat di laptop ini. Jangan broadcast
-ke 30 akun sekaligus sambil membuka aplikasi berat lain.
+**(d) Laptop Celeron RAM 8 GB: jumlah tab yang dibuka menentukan RAM.**
+Sejak v1.2.0 view tiap akun yang pernah dibuka tetap hidup selama
+aplikasi jalan (model tab Chrome), dan tiap view adalah halaman
+Chromium sungguhan yang memakan RAM sendiri-sendiri, sama seperti
+tab Chrome. Trade-off-nya disengaja: RAM lebih besar dari model
+DeepSleep lama, sebagai gantinya pindah akun instan dan posisi
+obrolan tidak hilang. Untuk RAM 8 GB, buka tab akun seperlunya saja,
+sekitar 4 sampai 6 akun yang aktif dipakai masih wajar; akun yang
+belum pernah dibuka tabnya tidak memakan RAM view sama sekali.
+Menutup dan membuka lagi aplikasi melepaskan semua view dari RAM
+(sesi login tetap tersimpan di partisi, tidak perlu login ulang).
+Jangan broadcast ke 30 akun sekaligus sambil membuka aplikasi berat
+lain, karena broadcast akan membuat view semua akun itu hidup.
 
 **(e) Memberi tugas dari Group Room bukan sulap.**
 Group Room mengisi (dan bila dipilih, mengirim) teks yang sama ke
