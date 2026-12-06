@@ -1,14 +1,22 @@
-// main.js - Electron main process untuk Zin MuseHub (tahap 1).
+// main.js - Electron main process untuk Zin MuseHub.
 //
 // Ide inti:
 // - Tiap akun Muse = satu WebContentsView dengan session partition
 //   persisten "persist:hub-<id akun>". Cookie dan login tersimpan di disk
 //   per partisi, jadi tiap akun terpisah dan tetap login walau aplikasi
 //   ditutup.
-// - DeepSleep ringan: hanya view akun aktif yang menempel di jendela.
-//   View akun lain DIHANCURKAN saat pindah akun (hemat RAM), tapi
-//   partition-nya tetap hidup di disk, jadi saat akun dibuka lagi view
-//   dibuat ulang dari partition yang sama dan login TIDAK hilang.
+// - Sejak v1.2.0, view per akun dibuat SEKALI lalu disimpan di Map
+//   accountViews selama aplikasi jalan, meniru tab Chrome: pindah akun
+//   hanya MELEPAS view lama dari jendela (removeChildView) dan menempel
+//   view akun tujuan, TANPA menghancurkan view dan TANPA memuat ulang
+//   halaman. Posisi obrolan terakhir tiap akun tetap persis seperti
+//   ditinggalkan, proses generate yang sedang jalan tidak terpotong
+//   tampilannya, dan pindah akun jadi instan.
+// - Trade-off jujur: view yang tetap hidup memakan RAM Chromium per tab
+//   yang pernah dibuka, lebih besar dari model DeepSleep lama (view
+//   dihancurkan tiap pindah akun, tapi halaman selalu dimuat ulang dari
+//   awal dan obrolan kembali ke halaman awal). Yang dihemat sekarang
+//   adalah waktu muat ulang dan posisi obrolan, bukan RAM.
 
 const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
 const path = require('path');
@@ -21,6 +29,12 @@ let accounts = [];
 let activeAccountId = null;
 let activeView = null; // WebContentsView yang sedang menempel
 let lastBounds = { x: 0, y: 0, width: 0, height: 0 };
+
+// Map view persisten per akun: id akun -> { view, loaded }.
+// View dibuat sekali, lalu dipakai ulang selama aplikasi jalan (model
+// tab Chrome). "loaded" menandai halaman muse.ai sudah pernah dimuat,
+// supaya tidak ada loadURL ulang saat akun dibuka lagi.
+const accountViews = new Map();
 
 // ---------- Penyimpanan daftar akun (JSON di userData) ----------
 
@@ -68,14 +82,14 @@ function partitionFor(id) {
 
 // ---------- Pengelolaan view akun ----------
 
-function destroyActiveView() {
+// Lepas view aktif dari jendela TANPA menghancurkannya. View tetap
+// hidup di Map accountViews dengan halaman dan posisi obrolan terakhir
+// persis seperti ditinggalkan, siap ditempel lagi kapan pun.
+function detachActiveView() {
   if (activeView) {
     try {
       win.contentView.removeChildView(activeView);
     } catch (e) { /* sudah lepas */ }
-    try {
-      activeView.webContents.destroy();
-    } catch (e) { /* sudah hancur */ }
     activeView = null;
   }
 }
@@ -114,6 +128,19 @@ function createAccountView(account) {
   return view;
 }
 
+// Ambil entri view persisten akun dari Map; buat view-nya bila belum
+// pernah dibuat (atau sudah hancur, misal karena akun dihapus lalu
+// ditambah lagi). View TIDAK dimuat di sini, pemuatan diatur pemanggil
+// lewat flag "loaded".
+function getAccountViewEntry(account) {
+  let entry = accountViews.get(account.id);
+  if (!entry || !entry.view || entry.view.webContents.isDestroyed()) {
+    entry = { view: createAccountView(account), loaded: false };
+    accountViews.set(account.id, entry);
+  }
+  return entry;
+}
+
 async function openAccountTab(id) {
   const account = findAccount(id);
   if (!account) return { ok: false, pesan: 'Akun tidak ditemukan.' };
@@ -122,19 +149,28 @@ async function openAccountTab(id) {
     return { ok: true, pesan: 'Tab akun ini sudah aktif.' };
   }
 
-  // DeepSleep: hancurkan view akun sebelumnya, partition-nya tetap di disk.
-  destroyActiveView();
+  // Lepas view akun sebelumnya TANPA menghancurkannya: halamannya tetap
+  // hidup di Map, jadi kembali ke akun itu nanti instan dan obrolannya
+  // tetap di posisi terakhir, seperti tab Chrome.
+  detachActiveView();
 
   activeAccountId = id;
-  activeView = createAccountView(account);
+  const entry = getAccountViewEntry(account);
+  activeView = entry.view;
   win.contentView.addChildView(activeView);
   applyBounds();
 
-  try {
-    await activeView.webContents.loadURL(MUSE_URL);
-  } catch (e) {
-    console.error('Gagal memuat muse.ai untuk akun', account.name, ':', e.message);
-    return { ok: false, pesan: 'Gagal memuat muse.ai: ' + e.message };
+  // Halaman hanya dimuat pada pembukaan PERTAMA. Pembukaan berikutnya
+  // menempelkan view yang sama persis seperti ditinggalkan, tanpa
+  // loadURL ulang, jadi tidak mulai dari awal dan tidak lemot.
+  if (!entry.loaded) {
+    try {
+      await activeView.webContents.loadURL(MUSE_URL);
+      entry.loaded = true;
+    } catch (e) {
+      console.error('Gagal memuat muse.ai untuk akun', account.name, ':', e.message);
+      return { ok: false, pesan: 'Gagal memuat muse.ai: ' + e.message };
+    }
   }
   return { ok: true, pesan: 'Tab ' + account.name + ' dibuka.' };
 }
@@ -247,14 +283,21 @@ async function fillPromptInView(view, text, mode) {
   }
 }
 
-// Buka satu akun secara latar: buat view TANPA menempelkannya ke jendela,
-// muat muse.ai, tunggu selesai, isi prompt, lalu hancurkan view-nya.
+// Kirim prompt ke satu akun secara latar memakai view persistennya
+// dari Map, TANPA menempelkannya ke jendela. View dimuat hanya bila
+// belum pernah dimuat, dan TIDAK dihancurkan sesudah selesai: giliran
+// berikutnya langsung memakai halaman yang sama, jadi lebih cepat dan
+// obrolannya nyambung seperti ditinggalkan.
 async function sendToAccountInBackground(account, text, mode) {
-  const view = createAccountView(account);
+  const entry = getAccountViewEntry(account);
+  const view = entry.view;
   try {
-    await view.webContents.loadURL(MUSE_URL);
-    // Beri waktu halaman chat selesai dirender sesudah loadURL resolve.
-    await new Promise((r) => setTimeout(r, 1200));
+    if (!entry.loaded) {
+      await view.webContents.loadURL(MUSE_URL);
+      entry.loaded = true;
+      // Beri waktu halaman chat selesai dirender sesudah loadURL resolve.
+      await new Promise((r) => setTimeout(r, 1200));
+    }
     const result = await fillPromptInView(view, text, mode);
     return { id: account.id, name: account.name, ...result };
   } catch (e) {
@@ -262,8 +305,6 @@ async function sendToAccountInBackground(account, text, mode) {
       id: account.id, name: account.name, ok: false, tahap: 'muat',
       pesan: 'Gagal memuat muse.ai: ' + e.message,
     };
-  } finally {
-    try { view.webContents.destroy(); } catch (e) { /* abaikan */ }
   }
 }
 
@@ -410,14 +451,19 @@ async function waitForReply(view, previousText, timeoutMs = 150000, sentText = '
 }
 
 // Kirim pesan ke satu akun lalu tunggu dan baca balasannya.
-// Akun aktif memakai view yang sedang menempel; akun lain dibuka
-// sebagai view latar dan dihancurkan sesudah balasannya didapat.
+// Memakai view persisten akun itu dari Map (itu juga view yang sedang
+// menempel bila akunnya sedang aktif). View TIDAK dibuat ulang dan
+// TIDAK dihancurkan: halaman hanya dimuat bila belum pernah dimuat,
+// jadi tiap giliran cepat dan obrolan estafet nyambung di halaman yang
+// sama seperti ditinggalkan. Perilaku menunggu dan membaca balasan
+// sama seperti sebelumnya.
 async function sendAndReadReply(account, text) {
-  const useActive = activeAccountId === account.id && activeView;
-  const view = useActive ? activeView : createAccountView(account);
+  const entry = getAccountViewEntry(account);
+  const view = entry.view;
   try {
-    if (!useActive) {
+    if (!entry.loaded) {
       await view.webContents.loadURL(MUSE_URL);
+      entry.loaded = true;
       // Beri waktu halaman chat selesai dirender sesudah loadURL resolve.
       await sleepMain(1500);
     }
@@ -446,10 +492,6 @@ async function sendAndReadReply(account, text) {
     return { ok: true, reply };
   } catch (e) {
     return { ok: false, pesan: 'Gagal membuka/mengirim ke ' + account.name + ': ' + e.message };
-  } finally {
-    if (!useActive) {
-      try { view.webContents.destroy(); } catch (e) { /* abaikan */ }
-    }
   }
 }
 
@@ -584,6 +626,9 @@ function createWindow() {
     win = null;
     activeView = null;
     activeAccountId = null;
+    // Semua view per akun ikut dihancurkan Electron saat jendela tutup;
+    // kosongkan Map supaya tidak ada sisa referensi.
+    accountViews.clear();
   });
 }
 
@@ -625,8 +670,15 @@ ipcMain.handle('accounts:remove', async (_event, id) => {
   const account = findAccount(id);
   if (!account) return { ok: false, pesan: 'Akun tidak ditemukan.' };
   if (activeAccountId === id) {
-    destroyActiveView();
+    detachActiveView();
     activeAccountId = null;
+  }
+  // Akun dihapus permanen: view-nya di Map ikut DIHANCURKAN (ini satu
+  // dari dua tempat view boleh dihancurkan, selain aplikasi ditutup).
+  const entry = accountViews.get(id);
+  if (entry) {
+    try { entry.view.webContents.destroy(); } catch (e) { /* abaikan */ }
+    accountViews.delete(id);
   }
   // Hapus juga partition sesi akun ini dari disk, biar bersih total.
   try {
@@ -700,9 +752,11 @@ ipcMain.handle('prompt:broadcast', async (_event, { ids, text, mode }) => {
     }
   }
 
-  // Kembali ke tab aktif semula (view-nya mungkin sudah dihancurkan oleh
-  // proses latar tidak, karena view latar terpisah; tapi bila tab aktif
-  // semula tidak ada lagi, buka ulang dari partition yang sama).
+  // View akun aktif tidak pernah dilepas atau dihancurkan oleh proses
+  // latar (semua view persisten di Map dan proses latar memakai view
+  // akunnya masing-masing), jadi tab aktif tetap persis seperti semula;
+  // cukup pastikan bounds-nya masih pas. Cabang buka ulang hanya untuk
+  // berjaga-jaga bila view aktif entah kenapa hilang.
   if (previousActiveId && !activeView) {
     await openAccountTab(previousActiveId);
   } else if (activeView) {
